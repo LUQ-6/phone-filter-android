@@ -7,7 +7,7 @@
 
 ## 下载 APK
 
-- **直接下载**：<https://github.com/LUQ-6/phone-filter-android/releases/download/android-v1.0.0/phone-filter-android-v1.0.0-debug.apk>（约 121 KB）
+- **直接下载**：<https://github.com/LUQ-6/phone-filter-android/releases/download/android-v1.0.0/phone-filter-android-v1.0.0-debug.apk>（约 123 KB）
 - **发布页**：<https://github.com/LUQ-6/phone-filter-android/releases/tag/android-v1.0.0>
 - 源码：<https://github.com/LUQ-6/phone-filter-android>
 - 本仓库内也有：`dist/phone-filter-android-v1.0.0-debug.apk`

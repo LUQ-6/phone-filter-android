@@ -16,6 +16,8 @@ import java.io.InputStream;
 public class FilterService extends NotificationListenerService {
 
     public static volatile boolean connected = false;
+    /** 引擎初始化失败时的错误信息（App 内展示，便于定位；正常为 null）。 */
+    public static volatile String lastError = null;
     private FilterEngine engine;
 
     @Override
@@ -28,8 +30,11 @@ public class FilterService extends NotificationListenerService {
                     getAssets().open("model/w.i8"),
                     getAssets().open("model/meta.txt"));
             engine = new FilterEngine(model);
-        } catch (Exception e) {
+            lastError = null;
+        } catch (Throwable e) {
+            // 注意：这里必须捕获 Throwable；真机上的正则兼容/初始化错误可能是 Error，不能被 Exception 漏掉
             engine = null;
+            lastError = e.getClass().getSimpleName() + (e.getMessage() == null ? "" : ": " + e.getMessage());
         }
     }
 

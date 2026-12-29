@@ -454,7 +454,10 @@ public class MainActivity extends Activity {
         if (profile == null) profile = Store.loadProfile(this);
         boolean granted = isAccessGranted();
         String st;
-        if (!granted) {
+        if (FilterService.lastError != null) {
+            st = "引擎加载失败：" + FilterService.lastError + "（请把此信息反馈，我会修复）";
+            statusText.setTextColor(C_RED);
+        } else if (!granted) {
             st = "通知使用权：未开启 —— 请点下方按钮，在系统列表里允许「消息过滤器」";
             statusText.setTextColor(C_RED);
         } else if (FilterService.connected) {

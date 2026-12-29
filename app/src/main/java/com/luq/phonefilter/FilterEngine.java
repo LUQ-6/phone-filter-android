@@ -163,20 +163,41 @@ public final class FilterEngine {
     }
 
     // ------------------------------------------------------------------ 归一化 + 模型推理
-    private static final Pattern RE_ZW = Pattern.compile("[\\u200b\\u200e\\ufeff]");
-    private static final Pattern RE_CTRL = Pattern.compile("[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]");
-    private static final Pattern RE_NL = Pattern.compile("[\\n\\t]");
-    private static final Pattern RE_WS = Pattern.compile("\\s+", Pattern.UNICODE_CHARACTER_CLASS);
+    // 重要：Android 的 java.util.regex 由 ICU 实现，不支持 JVM 专有的 Pattern.UNICODE_CHARACTER_CLASS 等标志
+    // （会抛 IllegalArgumentException → ExceptionInInitializerError）。因此：
+    //   1) 归一化不用正则，改为普通字符循环；
+    //   2) 规则用的 Pattern 全部改为实例字段（在 FilterEngine 构造时编译，失败可被 FilterService 捕获并提示）。
 
-    /** 与 web/model.js 的 normalize 保持一致：NFKC → 去零宽/控制字符 → 空白压缩 → 小写。 */
+    private static boolean isJsSpace(char c) {
+        return Character.isWhitespace(c) || c == '\u00A0' || c == '\u1680' || c == '\u2028' || c == '\u2029'
+                || c == '\u202F' || c == '\u205F' || c == '\u3000';
+    }
+
+    /**
+     * 与 web/model.js 的 normalize 对应：NFKC → 去零宽/控制字符 → 空白压缩 → 小写。
+     * 用普通字符循环实现，避免依赖 Android ICU 对正则标志/转义的支持差异。
+     */
     public static String normalize(String s) {
         if (s == null) s = "";
         s = Normalizer.normalize(s, Normalizer.Form.NFKC);
-        s = RE_ZW.matcher(s).replaceAll("");
-        s = RE_CTRL.matcher(s).replaceAll("");
-        s = RE_NL.matcher(s).replaceAll(" ");
-        s = RE_WS.matcher(s).replaceAll(" ").trim().toLowerCase(Locale.ROOT);
-        return s;
+        StringBuilder sb = new StringBuilder(s.length());
+        boolean pendingSpace = false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '\u200b' || c == '\u200e' || c == '\ufeff') continue;
+            if ((c >= '\u0000' && c <= '\u0008') || c == '\u000b' || c == '\u000c'
+                    || (c >= '\u000e' && c <= '\u001f') || c == '\u007f') continue;
+            if (c == '\n' || c == '\t' || isJsSpace(c)) {
+                if (sb.length() > 0) pendingSpace = true;
+                continue;
+            }
+            if (pendingSpace) {
+                sb.append(' ');
+                pendingSpace = false;
+            }
+            sb.append(c);
+        }
+        return sb.toString().toLowerCase(Locale.ROOT);
     }
 
     /** 与 web/model.js predict 保持一致：字符 1~3-gram、次线性 TF×IDF、L2、int8 点积、sigmoid。 */
@@ -214,39 +235,39 @@ public final class FilterEngine {
     }
 
     // ------------------------------------------------------------------ 规则
-    private static final Pattern P_CODE = Pattern.compile("验证码|校验码|动态码");
-    private static final Pattern P_4_8 = Pattern.compile("\\d{4,8}");
-    private static final Pattern P_BANK_FULL = Pattern.compile("【(招商银行|工商银行|建设银行|中国银行|农业银行|交通银行|邮储银行|民生银行|浦发银行|中信银行|平安银行|兴业银行|光大银行|广发银行)】");
-    private static final Pattern P_BANK_TAIL = Pattern.compile("尾号\\s?\\d{4}");
-    private static final Pattern P_BANK_WORDS = Pattern.compile("消费|入账|余额|转账|支出|收入|到账");
-    private static final Pattern P_PARCEL_FULL = Pattern.compile("【(菜鸟驿站|顺丰速运|京东物流|中通快递|圆通速递|韵达快递|申通快递|中国邮政|邮政EMS|EMS)】");
-    private static final Pattern P_PARCEL_WORDS = Pattern.compile("取件码|包裹|快递|签收|派送|驿站|柜");
-    private static final Pattern P_SCHOOL_FULL = Pattern.compile("【(教务系统|学习通|学校|教务处|班主任|辅导员|学院|图书馆)】");
-    private static final Pattern P_SCHOOL_KW = Pattern.compile("老师|补课|选课|作业|教务|教学楼|考试|课程");
-    private static final Pattern P_SCHOOL_COND = Pattern.compile("明早|明天|截止|上课|提交|发布");
-    private static final Pattern P_TAKEOUT_KW = Pattern.compile("美团外卖|饿了么|骑手|外卖");
-    private static final Pattern P_TAKEOUT_COND = Pattern.compile("送达|取餐|订单|评价|配送|预计");
+    private final Pattern P_CODE = Pattern.compile("验证码|校验码|动态码");
+    private final Pattern P_4_8 = Pattern.compile("\\d{4,8}");
+    private final Pattern P_BANK_FULL = Pattern.compile("【(招商银行|工商银行|建设银行|中国银行|农业银行|交通银行|邮储银行|民生银行|浦发银行|中信银行|平安银行|兴业银行|光大银行|广发银行)】");
+    private final Pattern P_BANK_TAIL = Pattern.compile("尾号\\s?\\d{4}");
+    private final Pattern P_BANK_WORDS = Pattern.compile("消费|入账|余额|转账|支出|收入|到账");
+    private final Pattern P_PARCEL_FULL = Pattern.compile("【(菜鸟驿站|顺丰速运|京东物流|中通快递|圆通速递|韵达快递|申通快递|中国邮政|邮政EMS|EMS)】");
+    private final Pattern P_PARCEL_WORDS = Pattern.compile("取件码|包裹|快递|签收|派送|驿站|柜");
+    private final Pattern P_SCHOOL_FULL = Pattern.compile("【(教务系统|学习通|学校|教务处|班主任|辅导员|学院|图书馆)】");
+    private final Pattern P_SCHOOL_KW = Pattern.compile("老师|补课|选课|作业|教务|教学楼|考试|课程");
+    private final Pattern P_SCHOOL_COND = Pattern.compile("明早|明天|截止|上课|提交|发布");
+    private final Pattern P_TAKEOUT_KW = Pattern.compile("美团外卖|饿了么|骑手|外卖");
+    private final Pattern P_TAKEOUT_COND = Pattern.compile("送达|取餐|订单|评价|配送|预计");
 
-    private static final Pattern P_URL = Pattern.compile("(https?://|www\\.[a-z0-9-]+\\.(?:com|cn|net|top|xyz|info)\\b|bit\\.ly|t\\.cn|dwz\\.cn|suo\\.im|s\\.click)", Pattern.CASE_INSENSITIVE);
-    private static final Pattern P_URL_EV = Pattern.compile("(https?://[^\\s，。；]+|www\\.[a-z0-9-]+\\.(?:com|cn|net|top|xyz|info)|bit\\.ly|t\\.cn|dwz\\.cn|suo\\.im|s\\.click)", Pattern.CASE_INSENSITIVE);
-    private static final Pattern P_FUND = Pattern.compile("安全账户|涉嫌洗钱|资金转入|账户.{0,8}冻结|冻结.{0,8}账户");
-    private static final Pattern P_PHISH = Pattern.compile("重新激活|医保卡.{0,8}停用|重新填写|地址异常|账户异常|点击链接|点击网址|扫码.{0,6}领取");
-    private static final Pattern P_GAMBLE = Pattern.compile("单双|真人荷官|博彩|彩金|下注|赌场|六合彩|棋牌|注册即送");
-    private static final Pattern P_PARTTIME = Pattern.compile("刷单|返佣|日结|兼职|日赚|在家.{0,6}赚|零成本|高回报|稳赚|刷信誉");
-    private static final Pattern P_CONTACT = Pattern.compile("加微信|加薇|加V|加微|扣扣|QQ群|滴滴我|看主页|卫星|wx[0-9a-z]{3,}|微信\\s?[a-z0-9]{4,}", Pattern.CASE_INSENSITIVE);
-    private static final Pattern P_ILLEGAL = Pattern.compile("代开发票|办证|洗钱|发票");
+    private final Pattern P_URL = Pattern.compile("(https?://|www\\.[a-z0-9-]+\\.(?:com|cn|net|top|xyz|info)\\b|bit\\.ly|t\\.cn|dwz\\.cn|suo\\.im|s\\.click)", Pattern.CASE_INSENSITIVE);
+    private final Pattern P_URL_EV = Pattern.compile("(https?://[^\\s，。；]+|www\\.[a-z0-9-]+\\.(?:com|cn|net|top|xyz|info)|bit\\.ly|t\\.cn|dwz\\.cn|suo\\.im|s\\.click)", Pattern.CASE_INSENSITIVE);
+    private final Pattern P_FUND = Pattern.compile("安全账户|涉嫌洗钱|资金转入|账户.{0,8}冻结|冻结.{0,8}账户");
+    private final Pattern P_PHISH = Pattern.compile("重新激活|医保卡.{0,8}停用|重新填写|地址异常|账户异常|点击链接|点击网址|扫码.{0,6}领取");
+    private final Pattern P_GAMBLE = Pattern.compile("单双|真人荷官|博彩|彩金|下注|赌场|六合彩|棋牌|注册即送");
+    private final Pattern P_PARTTIME = Pattern.compile("刷单|返佣|日结|兼职|日赚|在家.{0,6}赚|零成本|高回报|稳赚|刷信誉");
+    private final Pattern P_CONTACT = Pattern.compile("加微信|加薇|加V|加微|扣扣|QQ群|滴滴我|看主页|卫星|wx[0-9a-z]{3,}|微信\\s?[a-z0-9]{4,}", Pattern.CASE_INSENSITIVE);
+    private final Pattern P_ILLEGAL = Pattern.compile("代开发票|办证|洗钱|发票");
 
-    private static final Pattern P_MKT = Pattern.compile("优惠券|满\\s?\\d+\\s?减|秒杀|限时|无门槛|领券|抢购|半价|预售|专属优惠|仅限今日|0\\s?元领取|折扣|特惠");
-    private static final Pattern P_CONTENT = Pattern.compile("你关注的|你收藏|歌单更新|新回答|已上线|推荐给你|新歌");
+    private final Pattern P_MKT = Pattern.compile("优惠券|满\\s?\\d+\\s?减|秒杀|限时|无门槛|领券|抢购|半价|预售|专属优惠|仅限今日|0\\s?元领取|折扣|特惠");
+    private final Pattern P_CONTENT = Pattern.compile("你关注的|你收藏|歌单更新|新回答|已上线|推荐给你|新歌");
 
-    private static final Pattern P_INFO_PHONE = Pattern.compile("拨打|回拨|致电|联系电话|客服电话|骑手电话");
-    private static final Pattern P_LONGNUM = Pattern.compile("(?:\\d\\s?){7,}");
-    private static final Pattern P_ACCOUNT = Pattern.compile("账号|账户|卡号|尾号\\s?\\d{4}|余额|金额");
+    private final Pattern P_INFO_PHONE = Pattern.compile("拨打|回拨|致电|联系电话|客服电话|骑手电话");
+    private final Pattern P_LONGNUM = Pattern.compile("(?:\\d\\s?){7,}");
+    private final Pattern P_ACCOUNT = Pattern.compile("账号|账户|卡号|尾号\\s?\\d{4}|余额|金额");
 
-    private static final Pattern P_STUDY = Pattern.compile("学习通|教务|选课|作业|考试|成绩|课程|论文|答辩|图书馆|四六级|考研|讲座|网课|MOOC|老师|辅导员|班主任|补课|上课|教学楼|学院|学校|实验报告|学分|保研|实习|校招|宣讲会");
-    private static final Pattern P_STUDY_APP = Pattern.compile("学习通|教务|学校|超星|知网|中国大学MOOC|考研|图书馆");
-    private static final Pattern P_ENT = Pattern.compile("抖音|快手|微博热搜|热搜|开黑|游戏|直播|追剧|综艺|八卦|短视频|王者|和平精英|原神|英雄联盟|吃鸡|电影|电视剧|动漫|演唱会|小说|恋爱|交友|相亲|剧本杀|密室");
-    private static final Pattern P_ENT_APP = Pattern.compile("抖音|快手|微博|王者荣耀|和平精英|原神|爱奇艺|腾讯视频|优酷|哔哩哔哩|bilibili|芒果TV|网易云音乐|豆瓣|游戏");
+    private final Pattern P_STUDY = Pattern.compile("学习通|教务|选课|作业|考试|成绩|课程|论文|答辩|图书馆|四六级|考研|讲座|网课|MOOC|老师|辅导员|班主任|补课|上课|教学楼|学院|学校|实验报告|学分|保研|实习|校招|宣讲会");
+    private final Pattern P_STUDY_APP = Pattern.compile("学习通|教务|学校|超星|知网|中国大学MOOC|考研|图书馆");
+    private final Pattern P_ENT = Pattern.compile("抖音|快手|微博热搜|热搜|开黑|游戏|直播|追剧|综艺|八卦|短视频|王者|和平精英|原神|英雄联盟|吃鸡|电影|电视剧|动漫|演唱会|小说|恋爱|交友|相亲|剧本杀|密室");
+    private final Pattern P_ENT_APP = Pattern.compile("抖音|快手|微博|王者荣耀|和平精英|原神|爱奇艺|腾讯视频|优酷|哔哩哔哩|bilibili|芒果TV|网易云音乐|豆瓣|游戏");
 
     private static String firstMatch(Pattern p, String text) {
         Matcher m = p.matcher(text);

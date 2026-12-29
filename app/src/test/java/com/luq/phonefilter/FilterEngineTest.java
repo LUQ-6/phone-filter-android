@@ -111,6 +111,14 @@ public class FilterEngineTest {
     }
 
     @Test
+    public void normalizationEdgeCases() {
+        // 零宽字符、NBSP、换行/制表符与控制字符：与网页 normalize 行为一致
+        assertEquals("a b c d", FilterEngine.normalize("A\u200b B\u00A0C\n\tD"));
+        assertEquals("", FilterEngine.normalize("\u200b \u0001 \n"));
+        assertEquals("验证码 738291", FilterEngine.normalize("验证码\u00a0７３８２９１"));
+    }
+
+    @Test
     public void standardModeRules() {
         FilterEngine.Profile std = profile("standard");
 

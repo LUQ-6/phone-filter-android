@@ -7,10 +7,14 @@
 
 ## 下载 APK
 
-- **直接下载**：<https://github.com/LUQ-6/phone-filter-android/releases/download/android-v1.0.0/phone-filter-android-v1.0.0-debug.apk>（约 123 KB）
-- **发布页**：<https://github.com/LUQ-6/phone-filter-android/releases/tag/android-v1.0.0>
+- **直接下载**：<https://github.com/LUQ-6/phone-filter-android/releases/download/android-v1.0.1/phone-filter-android-v1.0.1-debug.apk>（约 123 KB）
+- **发布页**：<https://github.com/LUQ-6/phone-filter-android/releases/tag/android-v1.0.1>
 - 源码：<https://github.com/LUQ-6/phone-filter-android>
-- 本仓库内也有：`dist/phone-filter-android-v1.0.0-debug.apk`
+- 本仓库内也有：`dist/phone-filter-android-v1.0.1-debug.apk`
+
+> **v1.0.1（2026-12-29）修复真机启动崩溃**：Android 的 `java.util.regex` 由 ICU 实现，不支持 JVM 专有的 `Pattern.UNICODE_CHARACTER_CLASS` 标志；旧版 v1.0.0 在 `FilterEngine` 的静态初始化里编译该正则，真机抛 `IllegalArgumentException → ExceptionInInitializerError`（JVM 单元测试发现不了）。
+> 修复：① 归一化（NFKC/去零宽/控制字符/空白/小写）改为纯字符循环，不再用正则；② 所有规则 `Pattern` 改为实例字段，在 `FilterEngine` 构造时编译，失败可被捕获；③ `FilterService.onCreate` 捕获 `Throwable`，把错误显示在 App 顶部状态栏（不再崩溃）；④ 新增归一化边界单测，单测 **7/7** 通过。
+> **请先卸载旧版 v1.0.0，再安装 v1.0.1。**
 
 ## 它能做什么
 
